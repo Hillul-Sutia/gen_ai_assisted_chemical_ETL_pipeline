@@ -48,13 +48,29 @@ def generate_cluster_files(
                     cluster_file_path = os.path.join(cluster_dir, cluster_file)
                     
                     with open(cluster_file_path, 'w') as output_file:
-                        output_file.write(line)
                         lines_written += 1
+
+                        items = line.strip().split('\t')
+                        compound_count = str(lines_written)
+                        compound_count = '0' * (6-len(compound_count)) + compound_count 
+
+                        items[5] = f'{class_num}-{new_cluster_num}-{compound_count}'
+                        line = '\t'.join(items) + '\n'
+
+                        output_file.write(line)
                         
                 elif lines_written < cluster_size:
                     with open(cluster_file_path, 'a') as output_file:
-                        output_file.write(line)
                         lines_written += 1
+
+                        items = line.strip().split('\t')
+                        compound_count = str(lines_written)
+                        compound_count = '0' * (6-len(compound_count)) + compound_count 
+
+                        items[5] = f'{class_num}-{new_cluster_num}-{compound_count}'
+                        line = '\t'.join(items) + '\n'
+
+                        output_file.write(line)
                         
                 elif lines_written == cluster_size:
                     lines_written = 0
