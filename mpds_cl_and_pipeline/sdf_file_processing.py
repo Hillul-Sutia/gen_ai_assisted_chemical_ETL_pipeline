@@ -1,6 +1,7 @@
 import os
 import re
 import pandas as pd
+from rdkit import Chem
 
 ## 6.1 Gets Fields or Columns Present in SDF
 def fetch_sdf_fields(filepath):
