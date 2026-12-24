@@ -1,0 +1,10 @@
+# Only these runtime files are needed in the build context.
+**
+!Dockerfile
+!mpds_cl_and_pipeline_env_linux.yml
+!mpds_cl_and_pipeline/
+!mpds_cl_and_pipeline/**
+!docker/
+!docker/run_pipeline.py
+**/__pycache__/
+**/*.pyc

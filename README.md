@@ -2,6 +2,8 @@
 
 This pipeline processes chemical databases to generate a curated compound library using cheminformatics library.
 
+For Linux containers on Windows or Linux, see [Docker setup and usage](DOCKER.md).
+
 ---
 
 ## 📁 Input Structure

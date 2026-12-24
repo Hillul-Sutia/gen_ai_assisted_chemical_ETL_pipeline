@@ -1,0 +1,30 @@
+services:
+  pipeline:
+    image: mpds-cl-pipeline:local
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    environment:
+      DATABASES_DIR: /data/databases
+      REF_DIR: /data/reference
+      OUTPUT_DIR: /data/output
+      NUM_WORKERS: ${NUM_WORKERS:-4}
+      PIPELINE_PHASES: ${PIPELINE_PHASES:-all}
+    volumes:
+      # Existing preprocessing writes to input files and creates decompressed_dir.
+      - type: bind
+        source: ${DATABASES_HOST_DIR:-./data/databases}
+        target: /data/databases
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${REFERENCE_HOST_DIR:-./data/reference}
+        target: /data/reference
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OUTPUT_HOST_DIR:-./data/output}
+        target: /data/output
