@@ -2,6 +2,7 @@ import io
 import json
 import os
 import unittest
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 import pandas as pd
@@ -63,6 +64,26 @@ class ResolverTests(unittest.TestCase):
             with self.subTest(config=config), patch.dict(os.environ, config), patch("mpds_cl_and_pipeline.id_resolver.model_client.urlopen") as send:
                 self.assertEqual(resolve_database_id(self.candidates)["status"], "unavailable")
                 send.assert_not_called()
+
+    def test_http_status_and_redacted_provider_message(self):
+        key = "gsk_example_secret_123456789"
+        for status in (400, 401, 403, 404, 429, 503):
+            body = json.dumps({"error": {"message": "Rejected " + key + "\nBearer another-token"}}).encode()
+            error = HTTPError("https://example.org", status, "failure", {}, io.BytesIO(body))
+            with self.subTest(status=status), patch.dict(os.environ, {"MODEL_API_KEY": key}), patch("mpds_cl_and_pipeline.id_resolver.model_client.urlopen", side_effect=error):
+                answer = resolve_database_id(self.candidates)
+                self.assertEqual(answer["status"], "unavailable")
+                self.assertIn("HTTP {}".format(status), answer["reason"])
+                self.assertNotIn(key, answer["reason"])
+                self.assertNotIn("another-token", answer["reason"])
+                self.assertNotIn("\n", answer["reason"])
+
+    def test_http_non_json_body_is_not_logged(self):
+        error = HTTPError("https://example.org", 403, "failure", {}, io.BytesIO(b'<html>private proxy response</html>'))
+        with patch("mpds_cl_and_pipeline.id_resolver.model_client.urlopen", side_effect=error):
+            answer = resolve_database_id(self.candidates)
+        self.assertIn("HTTP 403", answer["reason"])
+        self.assertNotIn("private proxy", answer["reason"])
 
     def frame(self):
         return pd.DataFrame({**self.candidates, "SMILES": ["CCO", "CCC", "CCCC"], "nullable": [None, "a", "b"], "repeated": [1, 1, 2]})

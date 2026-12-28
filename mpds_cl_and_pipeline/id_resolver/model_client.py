@@ -3,8 +3,43 @@
 import json
 import math
 import os
+import re
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
+
+class ModelHTTPError(RuntimeError):
+    """HTTP failure with a bounded, sanitized diagnostic safe for pipeline logs."""
+
+
+def http_diagnostic(error, key):
+    hints = {
+        400: "Check the model name and request compatibility.",
+        401: "Check MODEL_API_KEY; the credential was rejected.",
+        403: "Check provider/model permissions and access restrictions.",
+        404: "Check MODEL_API_BASE and MODEL_NAME.",
+        429: "Provider rate limit or quota reached; check usage and retry later.",
+    }
+    detail = ""
+    try:
+        # Never print raw bodies: proxy HTML and headers may contain credentials.
+        body = json.loads(error.read(16_384))
+        provider_error = body.get("error") if isinstance(body, dict) else None
+        message = provider_error.get("message") if isinstance(provider_error, dict) else provider_error
+        if isinstance(message, str):
+            if key:
+                message = message.replace(key, "[REDACTED]")
+            message = re.sub(r"(?i)\b(?:gsk_|sk-)[a-z0-9_-]+", "[REDACTED]", message)
+            message = re.sub(r"(?i)bearer\s+\S+", "Bearer [REDACTED]", message)
+            detail = " ".join(message.split())[:500]
+    except Exception:
+        pass
+    finally:
+        error.close()
+    text = "Model API HTTP {}. {}".format(
+        error.code, hints.get(error.code, "Check provider availability and API configuration."))
+    return text + (" Provider message: " + detail if detail else "")
 
 
 def chat(messages, schema):
@@ -41,8 +76,11 @@ def chat(messages, schema):
         headers["Authorization"] = "Bearer " + key
     request = Request(endpoint, data=json.dumps(payload).encode("utf-8"),
                       headers=headers, method="POST")
-    with urlopen(request, timeout=timeout) as response:
-        raw = response.read(1_000_001)
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read(1_000_001)
+    except HTTPError as exc:
+        raise ModelHTTPError(http_diagnostic(exc, key)) from None
     if len(raw) > 1_000_000:
         raise ValueError("Model response too large")
     envelope = json.loads(raw)
