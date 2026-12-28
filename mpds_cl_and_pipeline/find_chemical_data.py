@@ -1,4 +1,6 @@
 import re
+import logging
+from .id_resolver import resolve_database_id
 from rdkit import Chem
 from rdkit import RDLogger
 
@@ -141,7 +143,7 @@ def contains_any_chemical_column(result):
 
 ## 4.9 identify_chemical_columns
 
-def identify_chemical_columns(df):
+def identify_chemical_columns(df, source_database=None, source_file=None):
     """
     Identifies columns in the DataFrame that contain SMILES, InChI, or InChI Key values.
 
@@ -266,8 +268,9 @@ def identify_chemical_columns(df):
     # -------------------------------------------- Finding ID column ---------------------------------------------------- #
     # ----------------------------- ID Column Values Shall or Must Be Unique and Non Null ------------------------------- #
     
-    probable_db_id_cols = { col for col in df.columns if df[col].is_unique and df[col].notna().all() }
-    probable_db_id_cols = probable_db_id_cols - chemical_cols
+    probable_db_id_cols = [col for col in df.columns
+                           if df[col].is_unique and df[col].notna().all()
+                           and col not in chemical_cols]
     print('\n---> Search for Database ID Completed !!!')
     print('ID       :', list( probable_db_id_cols ))
     
@@ -275,6 +278,19 @@ def identify_chemical_columns(df):
     # ------------------------------------ Handles Multiple Database ID columns ----------------------------------------- #
     
     if len( probable_db_id_cols ) > 1 :
+        names = [str(col) for col in probable_db_id_cols]
+        if len(set(names)) == len(names):
+            resolution = resolve_database_id(
+                {str(col): df[col].head(5).tolist() for col in probable_db_id_cols},
+                source_database=source_database, source_file=source_file,
+            )
+            if resolution['status'] == 'selected':
+                result['ID'] = [probable_db_id_cols[names.index(resolution['selected_column'])]]
+                print('Selected Database ID:', result['ID'])
+                return result
+            logging.getLogger(__name__).info('ID resolver status: %s', resolution['status'])
+            if resolution['status'] == 'unavailable':
+                logging.getLogger(__name__).warning('%s', resolution['reason'])
         # Gets Columns with Equal and Unequal Values Row-wise
         multiple_id_col_details = get_cols_with_equal_and_unequal_values(df, list(probable_db_id_cols) )
 

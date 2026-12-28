@@ -1,0 +1,90 @@
+import io
+import json
+import os
+import unittest
+from unittest.mock import patch
+
+import pandas as pd
+
+from mpds_cl_and_pipeline.id_resolver import resolve_database_id
+from mpds_cl_and_pipeline.id_resolver.model_client import chat
+from mpds_cl_and_pipeline.find_chemical_data import identify_chemical_columns
+
+
+class ResolverTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {"MODEL_BACKEND": "ollama", "MODEL_NAME": "test"}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.candidates = {"row": [1, 2, 3], "SOURCE_ID": ["DB001", "DB002", "DB003"]}
+
+    def test_selection_and_bounded_context(self):
+        with patch("mpds_cl_and_pipeline.id_resolver.resolver.chat", return_value=json.dumps({"selected_column": "SOURCE_ID", "reason": "Source accession"})) as model:
+            answer = resolve_database_id({"row": list(range(20)), "SOURCE_ID": ["x" * 300] * 20}, "DB", "file.csv")
+        self.assertEqual(answer["selected_column"], "SOURCE_ID")
+        context = json.loads(model.call_args[0][0][1]["content"])
+        self.assertEqual(context["source_file"], "file.csv")
+        self.assertEqual(len(context["candidates"][1]["sample_values"]), 5)
+        self.assertEqual(len(context["candidates"][1]["sample_values"][0]), 200)
+
+    def test_abstention(self):
+        with patch("mpds_cl_and_pipeline.id_resolver.resolver.chat", return_value='{"selected_column": null, "reason": "unclear"}'):
+            self.assertEqual(resolve_database_id(self.candidates)["status"], "ambiguous")
+
+    def test_invalid_responses(self):
+        for response in ['not JSON', '[]', '{}', '{"selected_column": "invented", "reason": "x"}', '{"selected_column": [], "reason": "x"}', '{"selected_column": "row", "reason": 2}']:
+            with self.subTest(response=response), patch("mpds_cl_and_pipeline.id_resolver.resolver.chat", return_value=response):
+                self.assertEqual(resolve_database_id(self.candidates)["status"], "unavailable")
+
+    def test_outage_does_not_expose_error_details(self):
+        with patch("mpds_cl_and_pipeline.id_resolver.resolver.chat", side_effect=TimeoutError("secret")):
+            answer = resolve_database_id(self.candidates)
+        self.assertEqual(answer["status"], "unavailable")
+        self.assertNotIn("secret", answer["reason"])
+
+    def test_no_calls_for_disabled_empty_or_single(self):
+        with patch.dict(os.environ, {"MODEL_BACKEND": "disabled"}), patch("mpds_cl_and_pipeline.id_resolver.resolver.chat") as model:
+            self.assertEqual(resolve_database_id(self.candidates)["status"], "disabled")
+            self.assertEqual(resolve_database_id({})["status"], "ambiguous")
+            self.assertEqual(resolve_database_id({"id": [1]})["selected_column"], "id")
+            model.assert_not_called()
+
+    def test_both_transports(self):
+        for backend, suffix in [("ollama", "/api/chat"), ("openai", "/chat/completions")]:
+            envelope = {"message": {"content": "answer"}} if backend == "ollama" else {"choices": [{"message": {"content": "answer"}}]}
+            with self.subTest(backend=backend), patch.dict(os.environ, {"MODEL_BACKEND": backend, "MODEL_API_BASE": "https://example.org/v1/", "MODEL_API_KEY": "test-key"}), patch("mpds_cl_and_pipeline.id_resolver.model_client.urlopen", return_value=io.BytesIO(json.dumps(envelope).encode())) as send:
+                self.assertEqual(chat([], {}), "answer")
+                request = send.call_args[0][0]
+                self.assertTrue(request.full_url.endswith(suffix))
+                self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
+
+    def test_bad_configuration_does_not_send(self):
+        for config in [{"MODEL_TIMEOUT": "nan"}, {"MODEL_TIMEOUT": "0"}, {"MODEL_BACKEND": "unknown"}, {"MODEL_NAME": ""}, {"MODEL_API_BASE": "file:///tmp/x"}]:
+            with self.subTest(config=config), patch.dict(os.environ, config), patch("mpds_cl_and_pipeline.id_resolver.model_client.urlopen") as send:
+                self.assertEqual(resolve_database_id(self.candidates)["status"], "unavailable")
+                send.assert_not_called()
+
+    def frame(self):
+        return pd.DataFrame({**self.candidates, "SMILES": ["CCO", "CCC", "CCCC"], "nullable": [None, "a", "b"], "repeated": [1, 1, 2]})
+
+    def test_detector_filters_and_maps_selection(self):
+        with patch("mpds_cl_and_pipeline.find_chemical_data.resolve_database_id", return_value={"status": "selected", "selected_column": "SOURCE_ID"}) as resolver:
+            self.assertEqual(identify_chemical_columns(self.frame(), "DB", "file.csv")["ID"], ["SOURCE_ID"])
+            self.assertEqual(set(resolver.call_args[0][0]), {"row", "SOURCE_ID"})
+            self.assertEqual(resolver.call_args.kwargs["source_database"], "DB")
+
+    def test_detector_single_skips_model(self):
+        with patch("mpds_cl_and_pipeline.find_chemical_data.resolve_database_id") as resolver:
+            self.assertEqual(identify_chemical_columns(self.frame().drop(columns="row"))["ID"], ["SOURCE_ID"])
+            resolver.assert_not_called()
+
+    def test_detector_abstention_and_identical_fallback(self):
+        with patch("mpds_cl_and_pipeline.find_chemical_data.resolve_database_id", return_value={"status": "ambiguous"}):
+            self.assertEqual(identify_chemical_columns(self.frame())["ID"], [])
+            df = self.frame().drop(columns="row")
+            df["copy"] = df["SOURCE_ID"]
+            self.assertEqual(identify_chemical_columns(df)["ID"], ["SOURCE_ID"])
+
+
+if __name__ == "__main__":
+    unittest.main()

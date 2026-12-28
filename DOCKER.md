@@ -20,7 +20,8 @@ DATABASES_HOST_DIR=C:/MPDS/databases
 REFERENCE_HOST_DIR=C:/MPDS/reference
 OUTPUT_HOST_DIR=C:/MPDS/output
 NUM_WORKERS=4
-PIPELINE_PHASES=all
+PHASE_1_TO_5=true
+PHASE_6_TO_9=true
 ```
 
 Create these directories before running. The database directory must contain one
@@ -35,7 +36,7 @@ output directory after the container exits.
 
 An empty reference directory can be used for an initial library build; supply
 the existing reference files when comparing against a previous library.
-Set PIPELINE_PHASES=1-5 to run extraction and deduplication only; Compose still
+Set PHASE_6_TO_9=false to run extraction and deduplication only; Compose still
 requires the reference directory to exist. Full execution includes phase 9,
 which downloads cluster information from the URL configured in the existing
 pipeline and requires network access to that site.
@@ -59,10 +60,24 @@ unpinned dependencies may resolve differently when the image is built.
 For extraction only without changing .env:
 
 ```powershell
-docker compose run --rm pipeline python /app/docker/run_pipeline.py --phases 1-5
+docker compose run --rm pipeline python /app/docker/run_pipeline.py --phase_6_to_9 false
 ```
 
 To see launcher arguments:
+
+Phase controls match the function: `--phase_1_to_5`, `--phase_6_to_9`, and
+`--phase_1` through `--phase_5`, each followed by `true` or `false`.
+All default to true, matching the function defaults. Command-line values override
+the corresponding uppercase environment variables. `--phases` is no longer used.
+For only phases 2 and 3, leave their flags enabled and run:
+
+```powershell
+docker compose run --rm pipeline python /app/docker/run_pipeline.py --phase_1 false --phase_4 false --phase_5 false --phase_6_to_9 false
+```
+
+Skipped phases must already have produced the required intermediate files.
+The group flag `phase_1_to_5=false` disables phases 1–5 regardless of their
+individual flags, just as in the Python function. Phases 6–9 remain grouped.
 
 ```powershell
 docker compose run --rm pipeline python /app/docker/run_pipeline.py --help
@@ -89,5 +104,6 @@ docker compose run --rm --no-build pipeline
 
 The transferred image must be Linux amd64, matching the platform in Compose.
 The image contains code and dependencies; input data and model weights are not
-included. This setup runs the existing chemistry pipeline and does not add AI
-ID selection or an SLM service.
+included. Optional AI ID selection can be configured through MODEL_* variables;
+see [the resolver instructions](mpds_cl_and_pipeline/id_resolver/README.md).
+The model service itself is not included in Compose.

@@ -33,7 +33,10 @@ def find_id_from_sdf_txt_files( sdf_txt_dir ):
         
         df = pd.read_csv(input_file_path, sep='\t')
         
-        result = identify_chemical_columns( df )
+        result = identify_chemical_columns(
+            df, source_database=os.path.basename(os.path.dirname(os.path.normpath(sdf_txt_dir))),
+            source_file=file,
+        )
         
         # Checks whether Any ID is Present
         if len( result['ID'] ) > 0 :

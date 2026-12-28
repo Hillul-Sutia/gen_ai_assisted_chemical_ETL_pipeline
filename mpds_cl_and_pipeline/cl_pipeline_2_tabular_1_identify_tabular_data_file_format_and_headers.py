@@ -115,7 +115,10 @@ def identify_file_ext_sep_and_headers(database_dir):
                 print("Empty DataFrame for:", input_file_path)
                 continue
 
-            result = identify_chemical_columns(df)
+            result = identify_chemical_columns(
+                df, source_database=os.path.basename(os.path.normpath(database_dir)),
+                source_file=file,
+            )
             found_chemical_col = contains_any_chemical_column(result)
 
             print('found_chemical_col:', found_chemical_col)

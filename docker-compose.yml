@@ -11,7 +11,18 @@ services:
       REF_DIR: /data/reference
       OUTPUT_DIR: /data/output
       NUM_WORKERS: ${NUM_WORKERS:-4}
-      PIPELINE_PHASES: ${PIPELINE_PHASES:-all}
+      PHASE_1_TO_5: ${PHASE_1_TO_5:-true}
+      PHASE_6_TO_9: ${PHASE_6_TO_9:-true}
+      PHASE_1: ${PHASE_1:-true}
+      PHASE_2: ${PHASE_2:-true}
+      PHASE_3: ${PHASE_3:-true}
+      PHASE_4: ${PHASE_4:-true}
+      PHASE_5: ${PHASE_5:-true}
+      MODEL_BACKEND: ${MODEL_BACKEND:-disabled}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_API_BASE: ${MODEL_API_BASE:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_TIMEOUT: ${MODEL_TIMEOUT:-120}
     volumes:
       # Existing preprocessing writes to input files and creates decompressed_dir.
       - type: bind

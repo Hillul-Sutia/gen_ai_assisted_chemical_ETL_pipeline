@@ -4,6 +4,9 @@ This pipeline processes chemical databases to generate a curated compound librar
 
 For Linux containers on Windows or Linux, see [Docker setup and usage](DOCKER.md).
 
+For optional model-assisted selection of ambiguous database IDs, see
+[ID resolver configuration](mpds_cl_and_pipeline/id_resolver/README.md).
+
 ---
 
 ## 📁 Input Structure
