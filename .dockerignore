@@ -6,5 +6,7 @@
 !mpds_cl_and_pipeline/**
 !docker/
 !docker/run_pipeline.py
+!tests/
+!tests/*.py
 **/__pycache__/
 **/*.pyc

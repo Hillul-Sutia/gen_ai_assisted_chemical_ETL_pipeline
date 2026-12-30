@@ -16,6 +16,7 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY --chown=$MAMBA_USER:$MAMBA_USER mpds_cl_and_pipeline/ /app/mpds_cl_and_pipeline/
 COPY --chown=$MAMBA_USER:$MAMBA_USER docker/run_pipeline.py /app/docker/run_pipeline.py
+COPY --chown=$MAMBA_USER:$MAMBA_USER tests/ /app/tests/
 
 # Catch missing dependencies and binary incompatibilities while building.
 ARG MAMBA_DOCKERFILE_ACTIVATE=1
