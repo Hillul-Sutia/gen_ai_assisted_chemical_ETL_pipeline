@@ -2,9 +2,10 @@
 
 import json
 import os
+import re
 from itertools import islice
 
-from .model_client import ModelHTTPError, chat
+from .model_client import ModelHTTPError, ModelResponseError, chat
 from .prompts import SYSTEM_PROMPT, response_schema
 
 
@@ -37,7 +38,12 @@ def resolve_database_id(candidates, source_database=None, source_file=None):
         }
         messages = [{"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": json.dumps(context)}]
-        answer = json.loads(chat(messages, response_schema(candidates)))
+        content = chat(messages, response_schema(candidates)).strip()
+        # Accept one complete JSON code block, never extract JSON from prose.
+        fenced = re.fullmatch(r"```(?:json)?\s*\n(.*?)\n\s*```", content, flags=re.DOTALL | re.IGNORECASE)
+        if fenced:
+            content = fenced.group(1).strip()
+        answer = json.loads(content)
         if not isinstance(answer, dict) or set(answer) != {"selected_column", "reason"}:
             raise ValueError("Invalid response schema")
         selected = answer["selected_column"]
@@ -46,8 +52,10 @@ def resolve_database_id(candidates, source_database=None, source_file=None):
         if not isinstance(answer["reason"], str):
             raise ValueError("Invalid reason")
         return result("selected" if selected is not None else "ambiguous", selected, answer["reason"][:1000])
-    except ModelHTTPError as exc:
+    except (ModelHTTPError, ModelResponseError) as exc:
         return result("unavailable", reason=str(exc))
+    except json.JSONDecodeError:
+        return result("unavailable", reason="Model answer was not valid JSON; selection was not accepted.")
     except Exception as exc:
         # Exceptions may contain credentials or response data; expose type only.
         return result("unavailable", reason="Model selection failed ({}).".format(type(exc).__name__))

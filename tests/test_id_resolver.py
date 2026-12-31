@@ -32,6 +32,35 @@ class ResolverTests(unittest.TestCase):
         with patch("mpds_cl_and_pipeline.id_resolver.resolver.chat", return_value='{"selected_column": null, "reason": "unclear"}'):
             self.assertEqual(resolve_database_id(self.candidates)["status"], "ambiguous")
 
+    def test_fenced_json_validated_and_prose_rejected(self):
+        for content, status in [
+            ('```json\n{"selected_column":"SOURCE_ID","reason":"source"}\n```', 'selected'),
+            ('```json\n{"selected_column":"invented","reason":"source"}\n```', 'unavailable'),
+            ('Here is JSON: {"selected_column":"SOURCE_ID","reason":"source"}', 'unavailable'),
+        ]:
+            with self.subTest(content=content), patch("mpds_cl_and_pipeline.id_resolver.resolver.chat", return_value=content):
+                self.assertEqual(resolve_database_id(self.candidates)["status"], status)
+
+    def test_gemini_requests_schema_output(self):
+        answer = '{"selected_column":"SOURCE_ID","reason":"source"}'
+        envelope = {"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]}
+        with patch.dict(os.environ, {"MODEL_BACKEND": "openai", "MODEL_API_BASE": "https://generativelanguage.googleapis.com/v1beta/openai"}), patch("mpds_cl_and_pipeline.id_resolver.model_client.urlopen", return_value=io.BytesIO(json.dumps(envelope).encode())) as send:
+            self.assertEqual(resolve_database_id(self.candidates)["status"], "selected")
+            payload = json.loads(send.call_args[0][0].data)
+            self.assertEqual(payload["response_format"]["type"], "json_schema")
+            schema = payload["response_format"]["json_schema"]["schema"]
+            self.assertEqual(schema["properties"]["selected_column"]["anyOf"][0]["enum"], list(self.candidates))
+
+    def test_response_errors_identify_stage(self):
+        cases = [(b'not JSON', 'response envelope'),
+                 (json.dumps({"choices": [{"message": {"content": '{'}, "finish_reason": "length"}]}).encode(), 'truncated'),
+                 (json.dumps({"choices": [{"message": {"content": ''}}]}).encode(), 'no answer text')]
+        for body, expected in cases:
+            with self.subTest(expected=expected), patch.dict(os.environ, {"MODEL_BACKEND": "openai"}), patch("mpds_cl_and_pipeline.id_resolver.model_client.urlopen", return_value=io.BytesIO(body)):
+                result = resolve_database_id(self.candidates)
+                self.assertEqual(result["status"], "unavailable")
+                self.assertIn(expected, result["reason"])
+
     def test_invalid_responses(self):
         for response in ['not JSON', '[]', '{}', '{"selected_column": "invented", "reason": "x"}', '{"selected_column": [], "reason": "x"}', '{"selected_column": "row", "reason": 2}']:
             with self.subTest(response=response), patch("mpds_cl_and_pipeline.id_resolver.resolver.chat", return_value=response):
@@ -58,6 +87,8 @@ class ResolverTests(unittest.TestCase):
                 request = send.call_args[0][0]
                 self.assertTrue(request.full_url.endswith(suffix))
                 self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
+                self.assertEqual(request.get_header("User-agent"), "mpds-cl-pipeline/1.0")
+                self.assertEqual(request.get_header("Accept"), "application/json")
 
     def test_bad_configuration_does_not_send(self):
         for config in [{"MODEL_TIMEOUT": "nan"}, {"MODEL_TIMEOUT": "0"}, {"MODEL_BACKEND": "unknown"}, {"MODEL_NAME": ""}, {"MODEL_API_BASE": "file:///tmp/x"}]:
@@ -84,6 +115,13 @@ class ResolverTests(unittest.TestCase):
             answer = resolve_database_id(self.candidates)
         self.assertIn("HTTP 403", answer["reason"])
         self.assertNotIn("private proxy", answer["reason"])
+
+    def test_gateway_code_is_reported_without_raw_body(self):
+        error = HTTPError("https://example.org", 403, "failure", {}, io.BytesIO(b'error code: 1010\nprivate-response-data'))
+        with patch("mpds_cl_and_pipeline.id_resolver.model_client.urlopen", side_effect=error):
+            answer = resolve_database_id(self.candidates)
+        self.assertIn("Gateway error 1010", answer["reason"])
+        self.assertNotIn("private-response-data", answer["reason"])
 
     def frame(self):
         return pd.DataFrame({**self.candidates, "SMILES": ["CCO", "CCC", "CCCC"], "nullable": [None, "a", "b"], "repeated": [1, 1, 2]})

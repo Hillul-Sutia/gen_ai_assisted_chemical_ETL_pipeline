@@ -70,6 +70,13 @@ The result contains `status`, `selected_column`, and `reason`. Status is
 names can be selected. JSON null means abstention; malformed output and service
 errors return unavailable. Error messages exclude raw endpoint responses.
 
+Gemini's Google-hosted OpenAI-compatible endpoint receives a schema-constrained
+output request. Other compatible endpoints retain prompt-only JSON for broad
+compatibility. One complete Markdown JSON code block is accepted, with the same
+column and schema validation; prose containing embedded JSON is rejected.
+Diagnostics distinguish non-JSON API envelopes, invalid answer JSON, empty text,
+and truncated responses. These checks do not prove selection accuracy.
+
 The pipeline's original result dictionary is unchanged. After an unresolved AI
 result it retains its previous behavior: identical candidate values select the
 first column in file order; different candidate values leave `ID` empty. This
