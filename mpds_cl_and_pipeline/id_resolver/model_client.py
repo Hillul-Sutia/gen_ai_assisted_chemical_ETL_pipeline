@@ -70,7 +70,12 @@ def chat(messages, schema):
     else:
         # Prompt-only JSON for compatibility with servers lacking schema support.
         endpoint = base + "/chat/completions"
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        'Accept': "application/json",
+        "User-Agent": "mpds-cl-pipeline/1.0",
+    }
+
     key = os.getenv("MODEL_API_KEY", "").strip()
     if key:
         headers["Authorization"] = "Bearer " + key
