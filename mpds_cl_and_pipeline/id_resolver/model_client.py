@@ -77,6 +77,10 @@ def chat(messages, schema):
     payload = {"model": model, "messages": messages, "stream": False}
     if backend == "ollama":
         payload.update(format=schema, options={"temperature": 0})
+
+        if model.startswith("qwen3:"):
+            payload["think"] = False
+
         endpoint = base + "/api/chat"
     else:
         # Prompt-only JSON for compatibility with servers lacking schema support.
