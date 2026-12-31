@@ -13,6 +13,10 @@ class ModelHTTPError(RuntimeError):
     """HTTP failure with a bounded, sanitized diagnostic safe for pipeline logs."""
 
 
+class ModelResponseError(RuntimeError):
+    """Safe diagnostic for malformed or incomplete provider responses."""
+
+
 def http_diagnostic(error, key):
     hints = {
         400: "Check the model name and request compatibility.",
@@ -24,7 +28,14 @@ def http_diagnostic(error, key):
     detail = ""
     try:
         # Never print raw bodies: proxy HTML and headers may contain credentials.
-        body = json.loads(error.read(16_384))
+        raw = error.read(16_384)
+        try:
+            body = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            # Recognize a gateway code without logging arbitrary response text.
+            if re.search(rb"(?i)error\s+code\s*:\s*1010\b", raw):
+                detail = "Gateway error 1010: request client signature rejected; contact provider support if it persists."
+            body = None
         provider_error = body.get("error") if isinstance(body, dict) else None
         message = provider_error.get("message") if isinstance(provider_error, dict) else provider_error
         if isinstance(message, str):
@@ -70,12 +81,17 @@ def chat(messages, schema):
     else:
         # Prompt-only JSON for compatibility with servers lacking schema support.
         endpoint = base + "/chat/completions"
+        if url.hostname == "generativelanguage.googleapis.com" and schema:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "database_id_selection", "strict": True,
+                                "schema": schema},
+            }
     headers = {
         "Content-Type": "application/json",
-        'Accept': "application/json",
+        "Accept": "application/json",
         "User-Agent": "mpds-cl-pipeline/1.0",
     }
-
     key = os.getenv("MODEL_API_KEY", "").strip()
     if key:
         headers["Authorization"] = "Bearer " + key
@@ -88,11 +104,19 @@ def chat(messages, schema):
         raise ModelHTTPError(http_diagnostic(exc, key)) from None
     if len(raw) > 1_000_000:
         raise ValueError("Model response too large")
-    envelope = json.loads(raw)
+    try:
+        envelope = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        raise ModelResponseError("Model API returned a non-JSON response envelope.") from None
     if backend == "ollama":
         content = envelope["message"]["content"]
     else:
+        choice = envelope["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise ModelResponseError("Model output was truncated (finish_reason=length).")
+        if choice.get("finish_reason") == "content_filter" or choice.get("message", {}).get("refusal"):
+            raise ModelResponseError("Model declined or filtered the selection request.")
         content = envelope["choices"][0]["message"]["content"]
     if not isinstance(content, str) or not content.strip():
-        raise ValueError("Empty model response")
+        raise ModelResponseError("Model API returned no answer text.")
     return content
